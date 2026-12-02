@@ -84,3 +84,17 @@ def test_post_import_network_error(monkeypatch):
 def test_post_import_json_not_object(monkeypatch):
     monkeypatch.setattr(importer.requests, "post", lambda *a, **k: Resp(body=[1, 2]))
     assert importer.post_import("https://x/exec", {})["ok"] is False
+
+
+def test_post_notify_payload(monkeypatch):
+    seen = {}
+
+    def fake_post(url, json=None, timeout=None):
+        seen.update(url=url, json=json, timeout=timeout)
+        return Resp(body={"ok": True, "notified": True})
+
+    monkeypatch.setattr(importer.requests, "post", fake_post)
+    out = importer.post_notify("https://x/exec", "tok", "授權失效")
+    assert out == {"ok": True, "notified": True}
+    assert seen == {"url": "https://x/exec?import=1",
+                    "json": {"token": "tok", "notify": "授權失效"}, "timeout": 60}

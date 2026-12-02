@@ -631,6 +631,10 @@ function handleImportPost(e, ss) {
         Logger.log('handleImportPost auth error: ' + (authErr && authErr.message ? authErr.message : String(authErr)));
         result = { ok: false, error: '無權限' };
       }
+      if (authorized && typeof body.notify === 'string' && body.notify.trim() !== '') {
+        return ContentService.createTextOutput(JSON.stringify(notifyMailbotAlert(body.notify)))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
       if (authorized) {
         try {
           ss = getSpreadsheet(ss);
@@ -652,6 +656,23 @@ function handleImportPost(e, ss) {
   }
   if (authorized) { notifyImportResult(result); }
   return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * mailbot 啟動失敗警示（POST ?import=1，body 為 {token, notify}）：只推 LINE，不做匯入
+ * @param {string} message - 警示文字
+ * @returns {Object} { ok, notified }
+ */
+function notifyMailbotAlert(message) {
+  try {
+    var id = getConfig('LINE_USER_ID');
+    if (!id || String(id).trim() === '') { return { ok: true, notified: false }; }
+    var code = pushToLine(String(id).trim(), '⚠️ Gmail 匯入無法執行：' + String(message).slice(0, 500));
+    return { ok: true, notified: code === 200 };
+  } catch (err) {
+    Logger.log('notifyMailbotAlert error: ' + err.message);
+    return { ok: false, error: '通知失敗' };
+  }
 }
 
 /**

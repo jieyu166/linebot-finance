@@ -34,3 +34,8 @@ def post_import(url: str, payload: dict, timeout: int = 330) -> dict:
     if not isinstance(body, dict):
         return {"ok": False, "error": "unexpected json response"}
     return body
+
+
+def post_notify(url: str, token: str, message: str, timeout: int = 60) -> dict:
+    """Ask the web app to push an alert to LINE (no import). Never raises."""
+    return post_import(url, {"token": token, "notify": message}, timeout=timeout)

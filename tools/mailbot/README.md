@@ -4,7 +4,7 @@ Gmail 銀行對帳單自動匯入工具。
 
 ## 架構
 
-搜尋 Gmail 帳單信 → 依 `rules.yaml` 比對主旨／寄件者 → 下載 PDF 附件（只在記憶體）→ 用 `.env` 的密碼解密（pikepdf）→ 逐頁抽版面文字（pdfplumber）→ POST 給 Apps Script `GAS_IMPORT_URL?import=1`（帶 `WEBAPP_TOKEN`）→ 後端解析並寫入試算表、LINE push 摘要 → 依結果在 Gmail 加標籤「已記帳」或「記帳失敗」。由 Windows 工作排程器在登入後延遲 10 分鐘執行。
+搜尋 Gmail 帳單信 → 依 `rules.yaml` 比對主旨／寄件者 → 下載 PDF 附件（只在記憶體）→ 用 `.env` 的密碼解密（pikepdf）→ 逐頁抽版面文字（pdfplumber）→ POST 給 Apps Script `GAS_IMPORT_URL?import=1`（帶 `WEBAPP_TOKEN`）→ 後端解析並寫入試算表、LINE push 摘要 → 依結果在 Gmail 加標籤「已記帳」或「記帳失敗」。由 Windows 工作排程器在登入後延遲 10 分鐘、以及每天 12:30 各執行一次（已處理的信有標籤，不會重複匯入）。
 
 文字正規化：抽出的版面文字會經 `normalize_statement_text` 壓縮空白、移除空行（layout 模式的大量填充空白會讓 OpenAI 解析回傳 0 筆）；`decrypt_and_extract(..., raw=True)` 可取得未正規化文字。
 
@@ -72,7 +72,7 @@ python ..\..\tools\mailbot\run.py --message-id <Gmail 訊息 ID>
 powershell -ExecutionPolicy Bypass -File tools\mailbot\install_task.ps1
 ```
 
-建立工作排程器任務「linebot-finance mailbot」：登入後延遲 10 分鐘執行、僅在使用者登入時執行、一般權限。立即執行：`Start-ScheduledTask -TaskName 'linebot-finance mailbot'`。移除：`powershell -File tools\mailbot\uninstall_task.ps1`。
+建立工作排程器任務「linebot-finance mailbot」：登入後延遲 10 分鐘執行，另加每天 12:30（錯過時開機後補跑）、僅在使用者登入時執行、一般權限。立即執行：`Start-ScheduledTask -TaskName 'linebot-finance mailbot'`。移除：`powershell -File tools\mailbot\uninstall_task.ps1`。
 
 ## 日常使用
 
@@ -80,7 +80,9 @@ powershell -ExecutionPolicy Bypass -File tools\mailbot\install_task.ps1
 - 要重跑失敗的信：先在 Gmail 移除「記帳失敗」標籤。`skip`（無對應規則或無 PDF）不加標籤。
 - 一封信含多個 PDF 且部分失敗時，整封信會標「記帳失敗」，不會自動重試；要重試請移除該標籤，已寫入的內容由試算表端的去重機制擋下，不會重複記帳。
 - `--message-id <ID>` 會無視標籤直接重跑該信。
-- 結束碼：0 = 全部成功、1 = 有失敗、2 = 設定缺漏（例如缺 `.env` 欄位）。
+- 結束碼：0 = 全部成功、1 = 有失敗、2 = 設定缺漏（例如缺 `.env` 欄位）、3 = 整批無法執行（例如 Gmail 授權失效）。
+- 整批無法執行時會在 log 寫一行 `abort`，正式執行時另外請後端推一則 LINE 警示（`--dry-run` 不推）。
+- Gmail 授權失效（`invalid_grant`）：OAuth 同意畫面若停在「測試中」，授權 7 天就過期。請把發布狀態改為「正式版」，刪除 `local/mailbot/token.json`，再手動跑一次 `run.py --dry-run` 重新授權。排程是以 `--unattended` 執行，缺授權時不會開瀏覽器卡住，而是直接中止並推 LINE 警示。
 - 手動執行：
 
   ```bat

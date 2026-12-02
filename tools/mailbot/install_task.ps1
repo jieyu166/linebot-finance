@@ -1,5 +1,5 @@
 # Registers the Windows Task Scheduler task "linebot-finance mailbot".
-# Trigger: at logon of the current user, delayed 10 minutes. Runs only when logged on.
+# Triggers: at logon of the current user (delayed 10 minutes) and daily at 12:30. Runs only when logged on.
 # Usage: powershell -ExecutionPolicy Bypass -File tools\mailbot\install_task.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -14,9 +14,13 @@ if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir | O
 $python = (Get-Command python.exe -ErrorAction Stop).Source
 $user   = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
-$action  = New-ScheduledTaskAction -Execute $python -Argument ('"{0}"' -f $runPy) -WorkingDirectory $workDir
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-$trigger.Delay = 'PT10M'
+$action  = New-ScheduledTaskAction -Execute $python -Argument ('"{0}" --unattended' -f $runPy) -WorkingDirectory $workDir
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+$logon.Delay = 'PT10M'
+# Daily trigger so a machine that only sleeps/wakes (no new logon) still runs.
+# StartWhenAvailable runs a missed daily start as soon as the machine is back.
+$daily = New-ScheduledTaskTrigger -Daily -At '12:30'
+$trigger = @($logon, $daily)
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
 

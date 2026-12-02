@@ -18,8 +18,13 @@ def get_header(msg: dict, name: str) -> str:
     return ""
 
 
+class AuthRequired(RuntimeError):
+    """Interactive Gmail authorization is needed but this run is unattended."""
+
+
 class GmailClient:
-    def __init__(self, credentials_path, token_path=None, scopes=None, service=None):
+    def __init__(self, credentials_path, token_path=None, scopes=None, service=None, interactive=True):
+        self.interactive = interactive
         self.credentials_path = str(credentials_path)
         self.token_path = str(token_path) if token_path else os.path.join(
             os.path.dirname(self.credentials_path), "token.json")
@@ -42,6 +47,8 @@ class GmailClient:
             if creds and creds.expired and creds.refresh_token:
                 creds.refresh(Request())
             else:
+                if not self.interactive:
+                    raise AuthRequired("interactive authorization required")
                 flow = InstalledAppFlow.from_client_secrets_file(self.credentials_path, self.scopes)
                 creds = flow.run_local_server(port=0)
             with open(self.token_path, "w", encoding="utf-8") as f:

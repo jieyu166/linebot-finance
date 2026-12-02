@@ -2,8 +2,9 @@ const assert = require('assert');
 const { loadGs } = require('./harness');
 
 const fetchCalls = [];
+let fetchCode = 200;
 const gs = loadGs(['SheetService.gs', 'Config.gs', 'TransferService.gs', 'WebAppLogic.gs', 'OpenAIService.gs', 'LineService.gs', 'Main.gs', 'WebApp.gs'], {
-  UrlFetchApp: { fetch: function(url, o) { fetchCalls.push(url); return { getResponseCode: function() { return 200; }, getContentText: function() { return ''; } }; } }
+  UrlFetchApp: { fetch: function(url, o) { fetchCalls.push(url); return { getResponseCode: function() { return fetchCode; }, getContentText: function() { return ''; } }; } }
 });
 gs.PropertiesService.getScriptProperties().setProperty('WEBAPP_TOKEN', 'tok');
 global.Session = { getActiveUser: () => ({ getEmail: () => '' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) };
@@ -167,6 +168,26 @@ t('空白帳戶列 → blankAccountRows 與警示行', () => {
   });
   assert.strictEqual(r0.blankAccountRows, 0);
   assert.ok(r0.summary.indexOf('⚠') < 0);
+});
+
+t('notify → 只推 LINE 一次、不匯入；錯 token 不推', () => {
+  const props = gs.PropertiesService.getScriptProperties();
+  props.setProperty('LINE_USER_ID', 'Uabc');
+  props.setProperty('LINE_CHANNEL_ACCESS_TOKEN', 'x');
+  try {
+    fetchCalls.length = 0;
+    assert.strictEqual(post({ token: 'bad', notify: 'Gmail 授權失效' }).error, '無權限');
+    assert.strictEqual(fetchCalls.length, 0);
+    const r = post({ token: 'tok', notify: 'Gmail 授權失效' });
+    assert.deepStrictEqual(r, { ok: true, notified: true });
+    assert.strictEqual(fetchCalls.length, 1);
+    assert.ok(/line/i.test(fetchCalls[0]));
+    fetchCode = 401;
+    assert.deepStrictEqual(post({ token: 'tok', notify: 'x' }), { ok: true, notified: false });
+    fetchCode = 200;
+    props.setProperty('LINE_USER_ID', '');
+    assert.deepStrictEqual(post({ token: 'tok', notify: 'x' }), { ok: true, notified: false });
+  } finally { fetchCode = 200; props.setProperty('LINE_USER_ID', ''); }
 });
 
 t('handleImportPost postData 缺 → ok:false', () => {
